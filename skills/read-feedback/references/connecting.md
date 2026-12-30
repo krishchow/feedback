@@ -56,6 +56,7 @@ claude mcp add <name>-feedback --scope user --env MCP_FEEDBACK_URL=https://<host
 - The same works without any reader endpoint, straight against a store: `-- npx -y mcp-feedback serve --db <path>` (or `--postgres <url>`); triage is then recorded as the local username, or `--by`.
 - If the tools do not appear, run `npx -y mcp-feedback stats` with the same environment: it fails with the same message the server writes to its stderr.
 - The MCP client starts and owns a stdio server. Running `mcp-feedback serve` yourself in a shell, in the background or otherwise, connects nothing to the session; if the client cannot be given a new server now, use the CLI commands instead.
+- If the server is connected but has no tools, `MCP_FEEDBACK_TOKEN` was not set in the environment the client started in. The user sets it and restarts the client.
 - `serve` needs 0.5.0 or later. `mcp-feedback@latest` makes `npx` fetch the current release rather than reuse an older copy it has cached.
 
 For a client configured with JSON, the same server looks like this. The URL is not a secret and goes in the file; the token is not written there, and reaches the server from the environment the client was started in:

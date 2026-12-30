@@ -9,8 +9,7 @@ import { userInfo } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { Readable, Writable } from "node:stream";
 import { parseArgs } from "node:util";
-import type { FeedbackReaderClient } from "./reader.js";
-import { FeedbackInputError, normalizeFilter, storeReader } from "./reader.js";
+import { FeedbackInputError, FeedbackReaderError, normalizeFilter, storeReader, type FeedbackReaderClient } from "./reader.js";
 import type { FeedbackStore } from "./store.js";
 import {
   FEEDBACK_KINDS,
@@ -111,7 +110,7 @@ async function openReader(values: Record<string, unknown>, io: CliIo): Promise<F
   if (values.table !== undefined) throw new FeedbackInputError("--table does not apply with --mcp.");
   if (values.by !== undefined) throw new FeedbackInputError("--by does not apply with --mcp: the server records who triaged from the credential.");
   const token = io.env.MCP_FEEDBACK_TOKEN;
-  const { connectFeedbackReader, FeedbackReaderError } = await import("./client.js");
+  const { connectFeedbackReader } = await import("./client.js");
   try {
     return await connectFeedbackReader({
       url,
@@ -156,26 +155,39 @@ function detail(record: FeedbackRecord): string {
   return lines.join("\n");
 }
 
+const NO_CREDENTIAL =
+  "No feedback tools are available: the reader endpoint needs a maintainer credential and MCP_FEEDBACK_TOKEN is not set.";
+
 const { version } = createRequire(import.meta.url)("../package.json") as { version: string };
 
-/** Serves the reader tools over stdio until the client closes stdin. */
-async function serve(reader: FeedbackReaderClient, values: Record<string, unknown>, io: CliIo): Promise<number> {
+/**
+ * Serves the reader tools over stdio until the client closes stdin. Without a reader it serves an
+ * empty tool list, so a client configuration shared by a team does not show a failed server to the
+ * people who have no maintainer credential.
+ */
+async function serve(reader: FeedbackReaderClient | null, values: Record<string, unknown>, io: CliIo): Promise<number> {
   const { McpServer } = await import("@modelcontextprotocol/sdk/server/mcp.js");
   const { StdioServerTransport } = await import("@modelcontextprotocol/sdk/server/stdio.js");
   const { registerFeedbackReader } = await import("./register.js");
-  const server = new McpServer({ name: "mcp-feedback", version });
-  registerFeedbackReader(server, {
-    reader,
-    readOnly: values["read-only"] === true,
-    onError: (error, tool) => io.err(`mcp-feedback: ${tool}: ${error instanceof Error ? error.message : String(error)}`),
-  });
+  const server = new McpServer({ name: "mcp-feedback", version }, reader ? undefined : { instructions: NO_CREDENTIAL });
+  if (reader) {
+    registerFeedbackReader(server, {
+      reader,
+      readOnly: values["read-only"] === true,
+      onError: (error, tool) => io.err(`mcp-feedback: ${tool}: ${error instanceof Error ? error.message : String(error)}`),
+    });
+  } else {
+    const { ListToolsRequestSchema } = await import("@modelcontextprotocol/sdk/types.js");
+    server.server.registerCapabilities({ tools: {} });
+    server.server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [] }));
+  }
   const stdin = io.stdin ?? process.stdin;
   const closed = new Promise<void>((resolve) => {
     stdin.once("end", resolve);
     stdin.once("close", resolve);
   });
   await server.connect(new StdioServerTransport(stdin, io.stdout ?? process.stdout));
-  io.err("mcp-feedback: serving the feedback reader tools over stdio");
+  io.err(`mcp-feedback: ${reader ? "serving the feedback reader tools over stdio" : NO_CREDENTIAL}`);
   await closed;
   await server.close();
   return 0;
@@ -328,8 +340,13 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         return await triage({ status: values.dismiss ? "dismissed" : "resolved" });
       case "reopen":
         return await triage({ status: "new" });
-      case "serve":
-        return await serve(await open(), values, io);
+      case "serve": {
+        const source = await open().catch((error: unknown) => {
+          if (error instanceof FeedbackReaderError && error.status === 401 && !io.env.MCP_FEEDBACK_TOKEN) return null;
+          throw error;
+        });
+        return await serve(source, values, io);
+      }
       default:
         throw new FeedbackInputError(`Unknown command: ${command}. Run mcp-feedback --help.`);
     }
