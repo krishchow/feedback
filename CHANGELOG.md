@@ -4,6 +4,10 @@ Versions are those of the `mcp-feedback` npm package. The skills are not version
 
 ## Unreleased
 
+- `mcp-feedback serve` in front of a reader endpoint that needs a credential now stays connected with no tools when `MCP_FEEDBACK_TOKEN` is not set, instead of exiting with an error, so a project can commit the server to a shared `.mcp.json`. A credential the endpoint refuses is still an error, as are the other commands without one.
+
+## 0.9.0 (2026-11-28)
+
 - `feedbackEndpoint({ variable, fallback? })` in `mcp-feedback/remote` reads the hub's URL from a server's own variable, then from `MCP_FEEDBACK_ENDPOINT`, so one setting serves every server on a machine; it returns undefined when neither is set or `MCP_FEEDBACK_DISABLED=1`. Servers can then keep their hub's URL out of their repository. `fallback` is a hub the server ships for every installation; a server with one ignores `MCP_FEEDBACK_ENDPOINT`. The add-feedback skill uses it, and `spec/ingest.md` recommends the same order to other implementations.
 
 ## 0.8.0 (2026-11-28)

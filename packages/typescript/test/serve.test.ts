@@ -128,13 +128,29 @@ describe("mcp-feedback serve", () => {
     }
   });
 
-  it("fails before serving when the source cannot be opened", async () => {
+  it.each<Record<string, string>>([{}, { MCP_FEEDBACK_TOKEN: "" }])("serves no tools when the endpoint needs a credential and none is set (%j)", async (env) => {
+    const endpoint = await readerEndpoint(await seeded());
+    const session = await serve(["--mcp", endpoint.url], env);
+    try {
+      expect((await session.client.listTools()).tools).toEqual([]);
+      expect(session.client.getInstructions()).toMatch(/MCP_FEEDBACK_TOKEN is not set/);
+    } finally {
+      expect(await session.stop()).toBe(0);
+      await endpoint.close();
+    }
+    expect(session.out).toEqual([]);
+    expect(session.err.join("\n")).toMatch(/MCP_FEEDBACK_TOKEN is not set/);
+  });
+
+  it("fails before serving when the credential is refused or the source cannot be opened", async () => {
     const endpoint = await readerEndpoint(await seeded());
     try {
-      const err: string[] = [];
-      const code = await runCli(["serve", "--mcp", endpoint.url], { out: () => {}, err: (l) => err.push(l), env: {} });
-      expect(code).toBe(1);
-      expect(err.join("\n")).toMatch(/HTTP 401.*MCP_FEEDBACK_TOKEN is not set/);
+      const run = async (url: string, env: Record<string, string>) => {
+        const err: string[] = [];
+        return { code: await runCli(["serve", "--mcp", url], { out: () => {}, err: (l) => err.push(l), env }), err: err.join("\n") };
+      };
+      expect(await run(endpoint.url, { MCP_FEEDBACK_TOKEN: "wrong" })).toMatchObject({ code: 1, err: expect.stringMatching(/HTTP 401/) });
+      expect(await run(`${endpoint.url}/missing`, {})).toMatchObject({ code: 1, err: expect.stringMatching(/HTTP 404/) });
       expect(await runCli(["list", "--read-only"], { out: () => {}, err: () => {}, env: {}, openStore: async () => memoryStore() })).toBe(2);
     } finally {
       await endpoint.close();

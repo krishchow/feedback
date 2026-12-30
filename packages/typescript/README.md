@@ -173,7 +173,7 @@ mcp-feedback reopen <id>
 claude mcp add myapp-feedback --scope user --env MCP_FEEDBACK_URL=https://example.com/mcp/feedback -- npx -y mcp-feedback serve
 ```
 
-The server inherits the environment Claude Code starts in, so `MCP_FEEDBACK_TOKEN` exported in your shell reaches it without being written into the client's configuration. With a store (`serve --db` or `--postgres`), triage is recorded as `--by` or your username.
+The server inherits the environment Claude Code starts in, so `MCP_FEEDBACK_TOKEN` exported in your shell reaches it without being written into the client's configuration. That makes the configuration safe to commit: in a shared `.mcp.json`, people without `MCP_FEEDBACK_TOKEN` get a connected server with no tools instead of a failed one. A token the endpoint refuses still fails. With a store (`serve --db` or `--postgres`), triage is recorded as `--by` or your username.
 
 `MCP_FEEDBACK_DB` and `MCP_FEEDBACK_POSTGRES_URL` set the store from the environment. With a reader endpoint, pass `--prefix` if the server set a `toolPrefix`; `--by` does not apply, because the server records who triaged from the credential. The same client is available in code as `connectFeedbackReader` from `mcp-feedback/client`. Output is JSON unless you pass `--text`. Exit code 2 means bad input; 1 means a failure or an id that was not found.
 
